@@ -1,0 +1,33 @@
+{
+  "name": "plugin-blinko-sync-helper",
+  "author": "gradypark86",
+  "url": "https://github.com/gradypark86/plugin-blinko-sync-helper",
+  "version": "0.0.1",
+  "minAppVersion": "3.0.12",
+  "backends": [
+    "all"
+  ],
+  "frontends": [
+    "all"
+  ],
+  "displayName": {
+    "en_US": "Blinko Sync Assistant",
+    "zh_CN": "Blinko 同步助手"
+  },
+  "description": {
+    "en_US": "Sync Blinko data to SiYuan",
+    "zh_CN": "将 Blinko 的数据同步至思源笔记中"
+  },
+  "readme": {
+    "en_US": "README.md",
+    "zh_CN": "README.md"
+  },
+  "funding": {
+    "custom": [
+
+    ]
+  },
+  "keywords": [
+    "Blinko", "同步", "Sync"
+  ]
+}
