@@ -11,11 +11,11 @@
     import type {IOptions} from "@/types/components/item.d";
     import type {IConfig} from "@/types/config/default.d";
 
-    import type PluginMemosSyncHelper from "@/index";
+    import type PluginBlinkoSyncHelper from "@/index";
     import {checkAccessToken, test} from "@/main";
 
     // Svelte 5/4 兼容 props 声明
-    export let plugin: InstanceType<typeof PluginMemosSyncHelper>;
+    export let plugin: InstanceType<typeof PluginBlinkoSyncHelper>;
     export let config: IConfig;
     export let notebookOptions: IOptions = [];
 
@@ -228,7 +228,7 @@
         </Item>
         <Item
                 title="日记目标标题"
-                text="指定同步到日记中的标题下。格式: '## 标题名' (严格匹配标题等级和文本)。例如: '## Blinko' 只匹配二级标题且文本完全等于'Blinko'。留空则追加到文档末尾。仅在同步方案为'日记'时生效"
+                text="指定同步到日记中的标题下。格式: '标题名' (严格匹配标题文本)。例如: 'Blinko' 只匹配标题文本完全等于'Blinko'。留空或未匹配到则追加到文档末尾。仅在同步方案为'日记'时生效"
                 isShow={showUseTemplate}
         >
             <Input
@@ -236,7 +236,7 @@
                     type={itemType.text}
                     settingKey="dailyNoteHeading"
                     settingValue={config.base.dailyNoteHeading}
-                    placeholder="例如: ## Blinko (严格匹配)"
+                    placeholder="例如: Blinko (严格匹配)"
                     on:changed={e => {
                         config.base.dailyNoteHeading = e.detail.value;
                         updated();
@@ -322,10 +322,9 @@
             />
         </Item>
         <Item
-                title="显示创建时间"
-                text="显示笔记的创建时间和修改时间。格式: 创建时间 / 修改时间(如: 2025-10-08 22:30:41 / 2025-10-08 22:33:44)。如果未修改则只显示创建时间"
-                isTip={true}
-                tipTest="不支持v0.21.0及以下版本"
+                title="显示修改时间"
+                text="显示笔记的修改时间。格式: 创建时间 / 修改时间(如: 2025-10-08 22:30:41 / 2025-10-08 22:33:44)。"
+                isTip={false}
         >
             <Input
                     slot="input"

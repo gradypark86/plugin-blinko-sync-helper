@@ -6,7 +6,7 @@ import type {IItemCondition} from "@/types/plugin";
 import {lsNotebooks, pushErrMsg, pushMsg} from "@/controllers/siyuan/api";
 import {BlinkoServer} from "@/controllers/blinko";
 import {debugMessage, isEmptyValue} from "@/utils";
-import PluginMemosSyncHelper, {isMobile, pluginConfigData, topBarElement} from "@/index";
+import PluginBlinkoSyncHelper, {isMobile, pluginConfigData, topBarElement} from "@/index";
 import {PluginMaster} from "@/controllers/plugin";
 import type {IConfig} from "@/types/config/default";
 import moment from "moment";
@@ -27,7 +27,7 @@ class PlugConfig {
         const requiredItems = [
             {
                 value: pluginConfigData.base.version,
-                text: "Memos 版本"
+                text: "Blinko 版本"
             },
             {
                 value: pluginConfigData.base.host,
@@ -300,7 +300,7 @@ class Sync {
         }
 
         if (isMobile) {
-            svg += '<span class="b3-menu__label">Memos 同步助手</span>'
+            svg += '<span class="b3-menu__label">Blinko 同步助手</span>'
         }
 
         topBarElement.innerHTML = svg;
@@ -408,7 +408,7 @@ export async function test() {
 }
 
 
-export async function main(plugin: InstanceType<typeof PluginMemosSyncHelper>) {
+export async function main(plugin: InstanceType<typeof PluginBlinkoSyncHelper>) {
     try {
         // 防抖处理
         if (Sync.isSyncing()) {

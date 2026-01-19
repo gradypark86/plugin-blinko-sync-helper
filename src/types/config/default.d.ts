@@ -1,6 +1,6 @@
 export interface IBase {
     /**
-     * Memos 版本号
+     * Blinko 版本号
      */
     version: number,
     /**
@@ -30,15 +30,15 @@ export interface IBase {
     /**
      * 资源保存路径
      */
-    resourceSavePath,
+    resourceSavePath: string,
     /**
-     * 排序
+     * 数据排序
      */
-    memosSort: number
+    memosSort: number,
     /**
      * 检查可同步的数据
      */
-    checkSyncMemos: number
+    checkSyncMemos: number,
     /**
      * 日记目标标题(可选)
      */

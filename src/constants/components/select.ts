@@ -2,37 +2,12 @@ import {IOptions} from "@/types/components/item"
 
 export enum versionKey {
     blinko,     // Blinko 服务
-    v0_21_0,
-    v0_22_0,
-    v0_22_1,
-    v0_23_0,
-    v0_24_0
 }
 
 export const VERSION_OPTIONS: IOptions = [
     {
         key: versionKey.blinko,
         text: "Blinko"
-    },
-    {
-        key: versionKey.v0_21_0,
-        text: "Memos v0.21.0 及以下"
-    },
-    {
-        key: versionKey.v0_22_0,
-        text: "Memos v0.22.0"
-    },
-    {
-        key: versionKey.v0_22_1,
-        text: "Memos v0.22.1~0.22.5"
-    },
-    {
-        key: versionKey.v0_23_0,
-        text: "Memos v0.23.0"
-    },
-    {
-        key: versionKey.v0_24_0,
-        text: "Memos v0.24.0 及以上"
     }
 ]
 

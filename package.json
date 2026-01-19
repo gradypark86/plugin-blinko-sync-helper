@@ -1,6 +1,6 @@
 {
   "name": "plugin-blinko-sync-helper",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "type": "module",
   "description": "This is a plugin for sync Blinko data to SiYuan",
   "repository": "",

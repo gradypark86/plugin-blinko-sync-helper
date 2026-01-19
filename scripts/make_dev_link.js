@@ -2,15 +2,15 @@
  * Copyright (c) 2024 by frostime. All Rights Reserved.
  * @Author       : frostime
  * @Date         : 2023-07-15 15:31:31
- * @FilePath     : /scripts/make_dev_link.js
- * @LastEditTime : 2024-09-06 18:13:53
+ * @FilePath: \plugin-blinko-sync-helper\scripts\make_dev_link.js
+ * @LastEditTime: 2026-01-12 18:48
  * @Description  : 
  */
 // make_dev_link.js
 import fs from 'fs';
 import { log, error, getSiYuanDir, chooseTarget, getThisPluginName, makeSymbolicLink } from './utils.js';
 
-let targetDir = 'D:\\Users\\H\\Documents\\SiYuan\\test\\data\\plugins';
+let targetDir = "C:\\Users\\guang\\test1\\data\\plugins";
 
 /**
  * 1. Get the parent directory to install the plugin

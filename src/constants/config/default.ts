@@ -1,9 +1,9 @@
 import type {IConfig} from "@/types/config/default";
 
-import {memosSortKey, checkSyncMemosKey, syncPlanKey, tagFilterKey} from "@/constants/components/select"
+import {memosSortKey, checkSyncMemosKey, syncPlanKey, tagFilterKey, versionKey} from "@/constants/components/select"
 
 // Blinko 默认版本 (对应 versionKey.blinko)
-const DEFAULT_VERSION = 10;
+const DEFAULT_VERSION = versionKey.blinko;
 
 export const DEFAULT_CONFIG: IConfig = {
     base: {
@@ -14,7 +14,7 @@ export const DEFAULT_CONFIG: IConfig = {
         notebook: "",
         docPath: "",
         useTemplate: false,
-        resourceSavePath: "assets/memos/resources",
+        resourceSavePath: "assets/blinko/resources",
         memosSort: memosSortKey.asc,
         checkSyncMemos: checkSyncMemosKey.start,
         dailyNoteHeading: ""

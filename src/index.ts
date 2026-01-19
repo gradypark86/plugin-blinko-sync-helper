@@ -11,7 +11,7 @@ import {debugMessage} from "@/utils";
 import {Logger} from "@/utils/misc/logger";
 import {mergeIgnoreArray} from "@/utils/misc/merge";
 import {checkNew, main} from "@/main";
-
+import showMessage from 'siyuan';
 
 /**
  * 配置数据
@@ -29,7 +29,7 @@ export let isMobile: boolean;
 export let topBarElement: HTMLElement;
 
 
-export default class PluginMemosSyncHelper extends Plugin {
+export default class PluginBlinkoSyncHelper extends Plugin {
     /**
      * 日志
      */
@@ -83,14 +83,18 @@ export default class PluginMemosSyncHelper extends Plugin {
      * 当插件被禁用的时候，会调用此方法。
      */
     onunload() {
-        // console.log("onunload");
+        console.log(this.i18n.byePlugin);
     }
 
     /**
      * 当插件被卸载的时候，会调用此方法。
      */
     uninstall() {
-        // console.log("uninstall");
+        // 卸载插件时删除插件数据
+        // Delete plugin data when uninstalling the plugin
+        this.removeData(STORAGE_NAME).catch(e => {
+            showMessage(`uninstall [${this.name}] remove data [${STORAGE_NAME}] fail: ${e.msg}`);
+        });
     }
 
     /**
