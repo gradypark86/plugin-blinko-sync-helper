@@ -282,10 +282,10 @@ export abstract class DataSaveBase {
         let contents = newMemo.contents;
         let markdown = contents.length > 0 ? contents[0].content : "";
 
-        // 检查文档是否已存在 - 同时检查 ID 和 UID
+        // 检查文档是否已存在 - 同时检查 ID 和 UID；若映射丢失，则按全局属性做回退查找，避免同一 Blinko ID 重复创建
         let memoId = newMemo.id;
         let memoUid = newMemo.uid;
-        let existingBlockId = this.memoIdLinkBlockId[memoId] || this.memoUidLinkBlockId[memoUid];
+        let existingBlockId = await this.findExistingBlockByMemoId(memoId, memoUid);
 
         debugMessage(pluginConfigData.debug.isDebug, `检查笔记是否存在: memoId=${memoId}, memoUid=${memoUid}`);
         debugMessage(pluginConfigData.debug.isDebug, `从ID查找: ${this.memoIdLinkBlockId[memoId]}`);
@@ -354,6 +354,40 @@ export abstract class DataSaveBase {
     }
 
     /**
+     * 通过 Blinko ID / UID 查找已存在的块，优先更新旧块而不是重复新建。
+     * 这样即使同一条 Blinko 笔记在不同日期的日记中已有旧同步记录，也不会再重复创建。
+     */
+    protected async findExistingBlockByMemoId(memoId: string, memoUid: string): Promise<string | null> {
+        let existingBlockId = this.memoIdLinkBlockId[memoId] || this.memoUidLinkBlockId[memoUid];
+        if (!isEmptyValue(existingBlockId)) {
+            return existingBlockId;
+        }
+
+        const attrNames = [this.customMemoIdAttr, this.customMemoUidAttr, "memo-id", "memo-uid"];
+        const matches: string[] = [];
+
+        for (const attrName of attrNames) {
+            const results = await SiYuanApiService.getAttrByName(attrName);
+            if (isEmptyValue(results) || results.length === 0) {
+                continue;
+            }
+
+            for (const result of results) {
+                if (result.value === memoId || result.value === memoUid) {
+                    matches.push(result.block_id);
+                }
+            }
+        }
+
+        if (matches.length === 0) {
+            return null;
+        }
+
+        matches.sort((a, b) => b.localeCompare(a));
+        return matches[0];
+    }
+
+    /**
      * 保存到同一份文档
      * @param newMemo
      * @protected
@@ -364,10 +398,10 @@ export abstract class DataSaveBase {
         let response: IResdoOperations[];
         let title = `- ${newMemo.title}`;
 
-        // 检查是否已存在 - 同时检查 ID 和 UID
+        // 检查是否已存在 - 同时检查 ID 和 UID；若当前会话中没有映射，则回退扫描全局属性，优先更新旧块而不是重复新建
         let memoId = newMemo.id;
         let memoUid = newMemo.uid;
-        let existingBlockId = this.memoIdLinkBlockId[memoId] || this.memoUidLinkBlockId[memoUid];
+        let existingBlockId = await this.findExistingBlockByMemoId(memoId, memoUid);
 
         debugMessage(pluginConfigData.debug.isDebug, `[同一文档] 检查笔记是否存在: memoId=${memoId}, memoUid=${memoUid}`);
         debugMessage(pluginConfigData.debug.isDebug, `[同一文档] 从ID查找: ${this.memoIdLinkBlockId[memoId]}`);
@@ -450,10 +484,10 @@ export abstract class DataSaveBase {
         let title = `- ${newMemo.title}`;
         let datetime = newMemo.updateTime;
         
-        // 检查是否已存在 - 同时检查 ID 和 UID
+        // 检查是否已存在 - 同时检查 ID 和 UID；当同一 Blinko 笔记在不同日期的日记中已同步过时，优先更新旧块而不是新建
         let memoId = newMemo.id;
         let memoUid = newMemo.uid;
-        let existingBlockId = this.memoIdLinkBlockId[memoId] || this.memoUidLinkBlockId[memoUid];
+        let existingBlockId = await this.findExistingBlockByMemoId(memoId, memoUid);
 
         if (!isEmptyValue(existingBlockId)) {
             // 已存在，更新内容

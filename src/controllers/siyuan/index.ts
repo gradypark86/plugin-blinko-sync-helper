@@ -10,7 +10,8 @@ import {
     setBlockAttrs,
     sql,
     getChildBlocks,
-    deleteBlock
+    deleteBlock,
+    insertBlock
 } from "./api";
 import {pluginConfigData} from "@/index";
 import {isEmptyValue} from "@/utils";
@@ -233,22 +234,40 @@ export class SiYuanApiService {
      * @returns 无序列表块的ID,如果没有则返回null
      */
     static async findListBlockUnderHeading(headingId: string): Promise<string | null> {
-        // 获取标题块的所有子块
-        const {getChildBlocks} = await import("./api");
+        // 兼容旧版思源：列表块可能仍是标题的子块
         const childBlocks = await getChildBlocks(headingId);
-        
-        if (isEmptyValue(childBlocks) || childBlocks.length === 0) {
-            return null;
-        }
-        
-        // 查找无序列表块 (type='l' 且 subType='u')
-        // 注意: API 实际返回 subType (驼峰), 但 TypeScript 类型定义是 subtype (小写)
-        const listBlock = childBlocks.find(block => block.type === 'l' && ((block as any).subType === 'u' || block.subtype === 'u'));
-        
+        const listBlock = childBlocks?.find(block => block.type === 'l' &&
+            ((block as any).subType === 'u' || block.subtype === 'u'));
         if (listBlock) {
             return listBlock.id;
         }
-        
+
+        // v3.8.1 起标题是叶子块，标题下的内容必须作为同级块插入。
+        // 找到标题所在容器后，在标题之后查找紧邻的无序列表块。
+        const headingRows = await sql(`SELECT parent_id, root_id FROM blocks WHERE id='${headingId}'`);
+        if (isEmptyValue(headingRows) || headingRows.length === 0) {
+            return null;
+        }
+
+        const parentId = headingRows[0].parent_id || headingRows[0].root_id;
+        const siblingBlocks = await getChildBlocks(parentId);
+        const headingIndex = siblingBlocks.findIndex(block => block.id === headingId);
+
+        if (headingIndex < 0) {
+            return null;
+        }
+
+        for (const block of siblingBlocks.slice(headingIndex + 1)) {
+            // 下一个标题表示当前标题区域结束，避免误用后续标题的列表。
+            if (block.type === 'h') {
+                break;
+            }
+            if (block.type === 'l' &&
+                ((block as any).subType === 'u' || block.subtype === 'u')) {
+                return block.id;
+            }
+        }
+
         return null;
     }
 
@@ -308,8 +327,8 @@ export class SiYuanApiService {
                         return result;
                     }
                 } else {
-                    // 没有列表块,先追加一个列表项到标题下(会自动创建列表块)
-                    const result = await appendBlock("markdown", data, headingId);
+                    // 标题是叶子块，必须将首个列表项插入到标题之后，而不是作为标题子块。
+                    const result = await insertBlock("markdown", data, undefined, headingId);
                     return result;
                 }
             }
@@ -339,8 +358,8 @@ export class SiYuanApiService {
                     // 已有列表块,直接追加到列表块中(会插入到列表开头)
                     return await prependBlock("markdown", data, listBlockId);
                 } else {
-                    // 没有列表块,直接追加到标题下(创建第一个列表项)
-                    return await appendBlock("markdown", data, headingId);
+                    // 标题是叶子块，必须将首个列表项插入到标题之后。
+                    return await insertBlock("markdown", data, undefined, headingId);
                 }
             }
         }
