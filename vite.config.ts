@@ -1,13 +1,12 @@
 import { resolve } from "path"
-import { defineConfig, loadEnv } from "vite"
+import { defineConfig } from "vite"
 import minimist from "minimist"
 import { viteStaticCopy } from "vite-plugin-static-copy"
 import livereload from "rollup-plugin-livereload"
 import { svelte } from "@sveltejs/vite-plugin-svelte"
 import zipPack from "vite-plugin-zip-pack";
 import fg from 'fast-glob';
-
-import vitePluginYamlI18n from './yaml-plugin';
+import {dependencyNotices} from "./scripts/dependency-notices.mjs";
 
 const args = minimist(process.argv.slice(2))
 const isWatch = args.watch || args.w || false
@@ -24,21 +23,20 @@ export default defineConfig({
         }
     },
 
-    plugins: [
-        svelte({
-            hot: false,
-            compilerOptions: {
-                // 移除已废弃的选项
-            }
-        }),
+    css: {preprocessorOptions: {scss: {api: "modern"}}},
 
-        vitePluginYamlI18n({
-            inDir: 'public/i18n',
-            outDir: `${distDir}/i18n`
+    plugins: [
+        dependencyNotices(),
+        svelte({
+            hot: false
         }),
 
         viteStaticCopy({
             targets: [
+                {
+                    src: "./LICENSE",
+                    dest: "./",
+                },
                 {
                     src: "./README*.md",
                     dest: "./",
@@ -71,7 +69,7 @@ export default defineConfig({
     build: {
         // 输出路径
         outDir: distDir,
-        emptyOutDir: false,
+        emptyOutDir: !isWatch,
 
         // 构建后是否生成 source map 文件
         sourcemap: false,
@@ -123,6 +121,7 @@ export default defineConfig({
             external: ["siyuan", "process"],
 
             output: {
+                exports: "named",
                 entryFileNames: "[name].js",
                 assetFileNames: (assetInfo) => {
                     if (assetInfo.name === "style.css") {

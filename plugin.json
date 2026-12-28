@@ -2,7 +2,7 @@
   "name": "plugin-blinko-sync-helper",
   "author": "gradypark86",
   "url": "https://github.com/gradypark86/plugin-blinko-sync-helper",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "minAppVersion": "3.0.12",
   "backends": [
     "all"
@@ -24,8 +24,8 @@
     "zh_CN": "README.md"
   },
   "keywords": [
-    "Blinko", 
-    "同步", 
+    "Blinko",
+    "同步",
     "Sync"
   ]
 }

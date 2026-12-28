@@ -8,8 +8,6 @@
 type DocumentId = string;
 type BlockId = string;
 type NotebookId = string;
-type PreviousID = BlockId;
-type ParentID = BlockId | DocumentId;
 
 type Notebook = {
     id: NotebookId;
@@ -106,17 +104,4 @@ type doOperation = {
     parentID: BlockId | DocumentId;
     previousID: BlockId;
     retData: null;
-}
-
-interface Window {
-    siyuan: {
-        notebooks: any;
-        menus: any;
-        dialogs: any;
-        blockPanels: any;
-        storage: any;
-        user: any;
-        ws: any;
-        languages: any;
-    };
 }

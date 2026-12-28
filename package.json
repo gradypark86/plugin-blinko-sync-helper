@@ -1,39 +1,41 @@
 {
   "name": "plugin-blinko-sync-helper",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
-  "description": "This is a plugin for sync Blinko data to SiYuan",
-  "repository": "",
-  "homepage": "",
+  "description": "Sync Blinko notes and attachments to SiYuan",
+  "repository": "github:gradypark86/plugin-blinko-sync-helper",
+  "homepage": "https://github.com/gradypark86/plugin-blinko-sync-helper",
+  "packageManager": "pnpm@12.4.2",
   "author": "gradypark86",
   "license": "MIT",
   "scripts": {
     "make-link": "node  --no-warnings ./scripts/make_dev_link.js",
     "dev": "vite build --watch",
-    "build": "vite build",
-    "make-install": "vite build && node --no-warnings ./scripts/make_install.js"
+    "typecheck": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json",
+    "test": "node --test tests/*.test.mjs",
+    "build": "vite build && node scripts/check-package.mjs",
+    "make-install": "pnpm build && node --no-warnings ./scripts/make_install.js"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "3.1.2",
-    "@tsconfig/svelte": "^4.0.1",
     "@types/node": "^20.3.0",
     "fast-glob": "^3.2.12",
-    "glob": "^7.2.3",
-    "js-yaml": "^4.1.0",
+    "jszip": "^3.10.1",
     "minimist": "^1.2.8",
     "rollup-plugin-livereload": "^2.0.5",
     "sass": "^1.63.3",
     "siyuan": "0.9.8",
     "svelte": "4.2.20",
-    "ts-node": "^10.9.1",
+    "svelte-check": "^3.8.6",
     "typescript": "^5.1.3",
     "vite": "^5.4.0",
     "vite-plugin-static-copy": "^1.0.6",
     "vite-plugin-zip-pack": "^1.0.5"
   },
   "dependencies": {
+    "@noble/hashes": "1.8.0",
     "deepmerge": "^4.3.1",
-    "moment": "^2.30.1",
-    "ua-parser-js": "^1.0.37"
+    "mdast-util-from-markdown": "^2.0.2",
+    "moment": "^2.30.1"
   }
 }

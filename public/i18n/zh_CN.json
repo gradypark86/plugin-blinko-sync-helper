@@ -1,0 +1,7 @@
+{
+    "sync": "同步 Blinko 笔记",
+    "settings": "Blinko 同步助手设置",
+    "loadError": "读取 Blinko 配置失败，请重试。",
+    "saveError": "保存 Blinko 配置失败，请重试。",
+    "removeError": "删除 Blinko 同步助手配置失败。"
+}

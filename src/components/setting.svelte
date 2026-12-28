@@ -1,581 +1,217 @@
 <script lang="ts">
+    import {showMessage} from "siyuan";
     import Panels from "@/components/libs/Panels.svelte";
     import Panel from "@/components/libs/Panel.svelte";
     import Item from "@/components/libs/Item.svelte";
-    import Input from "@/components/libs/Input.svelte";
-
     import {panelKey, PANELS} from "@/constants/components/panels";
-    import {itemType} from "@/constants/components/input";
-    import {MEMOS_SORT_OPTIONS, CHECK_SYNC_MEMOS_OPTIONS, SYNC_PLAN_OPTIONS, VERSION_OPTIONS, TAG_FILTER_OPTIONS, syncPlanKey, tagFilterKey} from "@/constants/components/select";
-
-    import type {IOptions} from "@/types/components/item.d";
-    import type {IConfig} from "@/types/config/default.d";
-
+    import {
+        CHECK_SYNC_MEMOS_OPTIONS,
+        MEMOS_SORT_OPTIONS,
+        SYNC_PLAN_OPTIONS,
+        TAG_FILTER_OPTIONS,
+        syncPlanKey,
+        tagFilterKey
+    } from "@/constants/components/select";
+    import {tr} from "@/i18n";
+    import type {IConfig} from "@/types/config/default";
     import type PluginBlinkoSyncHelper from "@/index";
-    import {checkAccessToken, test} from "@/main";
+    import {pluginConfigData} from "@/index";
+    import {checkAccessToken} from "@/main";
 
-    // Svelte 5/4 兼容 props 声明
-    export let plugin: InstanceType<typeof PluginBlinkoSyncHelper>;
+    export let plugin: PluginBlinkoSyncHelper;
     export let config: IConfig;
-    export let notebookOptions: IOptions = [];
+    export let notebooks: Notebook[];
 
-    // 调试：检查 props
-    console.log("setting.svelte 组件初始化");
-    console.log("plugin:", plugin);
-    console.log("config:", config);
-    console.log("notebookOptions:", notebookOptions);
+    let checking = false;
+    const pendingEdits = new Map<string, Promise<void>>();
+    $: daily = config.base.syncPlan === syncPlanKey.dailyNotes;
+    $: shared = config.base.syncPlan === syncPlanKey.sameDoc;
+    $: needsTags = config.filter.tagFilterMode >= tagFilterKey.syncSpecTag;
 
-    let panels_focus_key = panelKey.base;
-
-    function updated() {
-        plugin.updateConfig(config);
-    }
-
-    let syncPlanText = ''; // 同步方案的说明文字
-    let docPathTitle = "文档路径";
-    let docPathIsShow = true;
-    let docPathIsRequired = false; // 文档路径是否必须
-    let docPathText = ""; // 文档路径的说明文字
-
-    let showUseTemplate = false; // 开关：使用模板
-
-    // let subjectPathIsShow = true; // 主题路径是否显示
-    let videoFormatsIsShow = true; // 需要优化的视频格式
-    let labelNameIsShow = true; // 上级标签名称
-
-    let tagFilterModeIsShow = true; // 是否显示标签过滤模式
-    let tagListIsShow = true; // 是否显示标签列表
-
-    let hideTagList = [
-        tagFilterKey.all,
-        tagFilterKey.syncNoTag,
-        tagFilterKey.notSyncNoTag
-    ]
-
-    $: {
-        switch (config.base.syncPlan) {
-            case syncPlanKey.dailyNotes:
-                syncPlanText = `请配置同步笔记本，如需更改DailyNote路径请配置文档路径`;
-                docPathTitle = "日记存放路径"
-                docPathIsShow = true;
-                docPathIsRequired = false;
-                showUseTemplate = true;
-                docPathText = "支持日期格式模板变量，与思源笔记设置一致";
-                break;
-            case syncPlanKey.singleDoc:
-                docPathTitle = "文档路径";
-                syncPlanText = `请配置同步笔记本，如需保存至指定文档下请配置文档路径`;
-                docPathIsShow = true;
-                docPathIsRequired = false;
-                showUseTemplate = false;
-                docPathText = "将同步数据保存在指定路径的文档下级"
-                break;
-            case syncPlanKey.sameDoc:
-                docPathTitle = "文档路径";
-                syncPlanText = `请配置同步笔记本以及文档路径`;
-                docPathIsShow = true;
-                docPathIsRequired = true;
-                showUseTemplate = false;
-                docPathText = "将同步数据保存在指定路径的文档中"
-                break;
-            default:
-                syncPlanText = '';
+    async function changed<S extends keyof IConfig, K extends keyof IConfig[S]>(section: S, key: K) {
+        const field = section + "." + String(key);
+        const value = config[section][key];
+        const save = plugin.saveSetting(section, key, value);
+        pendingEdits.set(field, save);
+        try {
+            await save;
+        } catch (error) {
+            // A later toggle may have chosen the same value as the failed edit.
+            if (pendingEdits.get(field) === save && config[section][key] === value) {
+                config[section][key] = pluginConfigData[section][key];
+            }
+            showMessage(error.message, 6000, "error");
+        } finally {
+            if (pendingEdits.get(field) === save) pendingEdits.delete(field);
         }
-
-        // subjectPathIsShow = config.advanced.isHandleBacklinks;
-        videoFormatsIsShow = config.advanced.isHandleVideo;
-        labelNameIsShow = config.advanced.isSuperLabel;
-
-        // Blinko 不需要标签过滤功能
-        tagFilterModeIsShow = false;
-        tagListIsShow = false;
     }
 
-
+    async function validateToken() {
+        checking = true;
+        try {
+            await checkAccessToken({...config, base: {...config.base}});
+        } finally {
+            checking = false;
+        }
+    }
 </script>
 
-<Panels
-        focus={panels_focus_key}
-        let:focus={focusPanel}
-        panels={PANELS}
->
-    <Panel display={PANELS[0].key === focusPanel}>
-        <Item
-                title="Access Token 校验"
-                text="校验 Access Token 是否有效"
-        >
-            <Input
-                    slot="input"
-                    type={itemType.button}
-                    settingKey="Check"
-                    settingValue="校验"
-                    on:clicked={ checkAccessToken }
-            />
+<Panels focus={panelKey.base} panels={PANELS} let:focus>
+    <Panel display={focus === panelKey.base}>
+        <Item title={tr("服务器地址", "Server URL")} block required
+              text={tr("填写包含 http:// 或 https:// 的 Blinko 地址。", "Enter your Blinko URL including http:// or https://.")}>
+            <input class="b3-text-field" type="url" required spellcheck="false"
+                   placeholder="https://blinko.example.com" bind:value={config.base.host}
+                   on:change={() => changed("base", "host")} />
         </Item>
-        <Item
-                title="服务器地址"
-                text="访问 Blinko 的地址"
-                block={true}
-                isRequired={true}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.text}
-                    settingKey="Host"
-                    settingValue={config.base.host}
-                    placeholder="支持域名和IP地址，注意不要以 '/' 结尾"
-                    block={true}
-                    on:changed={e => {
-                        config.base.host = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title="Access Token" text={tr("在 Blinko 设置中获取。", "Copy the token from Blinko settings.")} block required>
+            <input class="b3-text-field" type="password" autocomplete="off" spellcheck="false" required
+                   bind:value={config.base.token} on:change={() => changed("base", "token")} />
         </Item>
-        <Item
-                title="Access Token"
-                text="请在 Blinko 设置页面获取"
-                block={true}
-                isRequired={true}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.text}
-                    settingKey="Token"
-                    settingValue={config.base.token}
-                    block={true}
-                    on:changed={e => {
-                        config.base.token = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title={tr("Access Token 校验", "Access Token check")}>
+            <button type="button" class="b3-button b3-button--outline" disabled={checking} on:click={validateToken}>
+                {checking ? tr("校验中…", "Checking…") : tr("校验", "Check")}
+            </button>
         </Item>
-
-        <Item
-                title="同步方案"
-                text={syncPlanText}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.select}
-                    settingKey="SyncPlan"
-                    settingValue={config.base.syncPlan}
-                    options={SYNC_PLAN_OPTIONS}
-                    on:changed={e => {
-                        config.base.syncPlan = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title={tr("同步方案", "Save notes to")}>
+            <select class="b3-select" bind:value={config.base.syncPlan} on:change={() => changed("base", "syncPlan")}>
+                {#each SYNC_PLAN_OPTIONS as option}
+                    <option value={option.key}>{option.text}</option>
+                {/each}
+            </select>
         </Item>
-
-        <Item
-                title="同步笔记本"
-                text="保存同步数据的笔记本"
-                isRequired={true}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.select}
-                    settingKey="notebook"
-                    settingValue={config.base.notebook}
-                    options={notebookOptions}
-                    on:changed={e => {
-                        config.base.notebook = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title={tr("同步笔记本", "Notebook")} required>
+            <select class="b3-select" required bind:value={config.base.notebook} on:change={() => changed("base", "notebook")}>
+                <option value="" disabled>{tr("请选择笔记本", "Choose a notebook")}</option>
+                {#each notebooks as notebook (notebook.id)}
+                    <option value={notebook.id}>{notebook.name}</option>
+                {/each}
+            </select>
         </Item>
-        <Item
-                title={docPathTitle}
-                text={docPathText}
-                isRequired={docPathIsRequired}
-                isShow={docPathIsShow}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.text}
-                    settingKey="docPath"
-                    settingValue={config.base.docPath}
-                    placeholder="请以'/'开头进行填写"
-                    on:changed={e => {
-                        config.base.docPath = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title={daily ? tr("日记存放路径", "Daily note path") : tr("文档路径", "Document path")}
+              text={daily ? tr("留空沿用笔记本的日记路径，也可填写思源日期模板。", "Use the notebook default or enter a SiYuan date template.")
+                    : shared ? tr("所有笔记写入此文档。", "Save all notes in this document.")
+                    : tr("新文档的上级路径。留空时保存在笔记本根目录。", "Parent path for new documents. Leave blank for the notebook root.")}
+              required={shared}>
+            <input class="b3-text-field" required={shared} placeholder={tr("以 / 开头", "Start with /")}
+                   bind:value={config.base.docPath} on:change={() => changed("base", "docPath")} />
         </Item>
-        <Item
-                title="是否使用模板"
-                text="需自动配置笔记本设置中的模板路径"
-                isShow={showUseTemplate}
-                isTip={true}
-                tipTest="与降序排序功能冲突"
-        >
-            <Input
-                    slot="input"
-                    type={itemType.checkbox}
-                    settingKey="UseTemplate"
-                    settingValue={config.base.useTemplate}
-                    on:changed={e => {
-                        config.base.useTemplate = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        {#if daily}
+            <Item title={tr("是否使用模板", "Apply daily note template")}
+                  text={tr("新建日记时套用笔记本设置中的模板。", "Use the notebook template for new daily notes.")}>
+                <input class="b3-switch" type="checkbox" bind:checked={config.base.useTemplate}
+                       on:change={() => changed("base", "useTemplate")} />
+            </Item>
+            <Item title={tr("日记目标标题", "Daily note heading")}
+                  text={tr("精确匹配标题。留空或找不到时，追加到日记末尾。",
+                           "Match the heading exactly. For a blank or missing heading, append to the end of the daily note.")}>
+                <input class="b3-text-field" placeholder="Blinko" bind:value={config.base.dailyNoteHeading}
+                       on:change={() => changed("base", "dailyNoteHeading")} />
+            </Item>
+        {/if}
+        <Item title={tr("资源保存路径", "Attachment directory")}
+              text={tr("填写以 assets/ 开头的相对路径。", "Use a relative path starting with assets/.")} required>
+            <input class="b3-text-field" required placeholder="assets/blinko/resources"
+                   bind:value={config.base.resourceSavePath} on:change={() => changed("base", "resourceSavePath")} />
         </Item>
-        <Item
-                title="日记目标标题"
-                text="指定同步到日记中的标题下。格式: '标题名' (严格匹配标题文本)。例如: 'Blinko' 只匹配标题文本完全等于'Blinko'。留空或未匹配到则追加到文档末尾。仅在同步方案为'日记'时生效"
-                isShow={showUseTemplate}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.text}
-                    settingKey="dailyNoteHeading"
-                    settingValue={config.base.dailyNoteHeading}
-                    placeholder="例如: Blinko (严格匹配)"
-                    on:changed={e => {
-                        config.base.dailyNoteHeading = e.detail.value;
-                        updated();
-                    }
-                }
-            />
-        </Item>
-        <Item
-                title="资源保存路径"
-                text="保存 Blinko 资源的路径"
-                isRequired={true}
-                isShow={true}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.text}
-                    settingKey="resourceSavePath"
-                    settingValue={config.base.resourceSavePath}
-                    placeholder="开头和结尾请不要保存 '/'"
-                    on:changed={e => {
-                        config.base.resourceSavePath = e.detail.value;
-                        updated();
-                    }
-                }
-            />
-        </Item>
-
-        <Item
-                title="数据排序"
-                text="根据更新日期对同步的数据进行升序或降序排序"
-                isTip={true}
-                tipTest="当同步方案为 {SYNC_PLAN_OPTIONS[1].text} 时，本功能不生效"
-        >
-            <Input
-                    slot="input"
-                    type={itemType.select}
-                    settingKey="MemosSort"
-                    settingValue={config.base.memosSort}
-                    options={MEMOS_SORT_OPTIONS}
-                    on:changed={e => {
-                        config.base.memosSort = e.detail.value;
-                        updated();
-                    }
-                }
-            />
-        </Item>
-
-        <Item
-                title="检查可同步数据"
-                text="是否在思源笔记启动后自动检查可同步的数据"
-        >
-            <Input
-                    slot="input"
-                    type={itemType.select}
-                    settingKey="checkMemosUpdate"
-                    settingValue={config.base.checkSyncMemos}
-                    options={CHECK_SYNC_MEMOS_OPTIONS}
-                    on:changed={e => {
-                        config.base.checkSyncMemos = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        {#if daily || shared}
+            <Item title={tr("数据排序", "Sort order")}
+                  text={tr("按更新时间排列新导入的笔记。", "Sort incoming notes by modification time.")}>
+                <select class="b3-select" bind:value={config.base.memosSort} on:change={() => changed("base", "memosSort")}>
+                    {#each MEMOS_SORT_OPTIONS as option}
+                        <option value={option.key}>{option.text}</option>
+                    {/each}
+                </select>
+            </Item>
+        {/if}
+        <Item title={tr("检查可同步数据", "Check for new notes")}
+              text={tr("启动思源时提醒有新笔记可同步。", "Show a notification at startup when updates are available.")}>
+            <select class="b3-select" bind:value={config.base.checkSyncMemos} on:change={() => changed("base", "checkSyncMemos")}>
+                {#each CHECK_SYNC_MEMOS_OPTIONS as option}
+                    <option value={option.key}>{option.text}</option>
+                {/each}
+            </select>
         </Item>
     </Panel>
 
-    <Panel display={PANELS[1].key === focusPanel}>
-        <Item
-                title="格式化标题时间"
-                text="默认为 <code class='fn__code'>YYYY-MM-DD HH:mm:ss</code>"
-                isRequired={true}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.text}
-                    settingKey="formatDataTime"
-                    settingValue={config.advanced.formatDataTime}
-                    on:changed={e => {
-                        config.advanced.formatDataTime = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+    <Panel display={focus === panelKey.advanced}>
+        <Item title={tr("格式化标题时间", "Title time format")} required
+              text={tr("默认格式为 YYYY-MM-DD HH:mm:ss。", "Defaults to YYYY-MM-DD HH:mm:ss.")}>
+            <input class="b3-text-field" required bind:value={config.advanced.formatDataTime}
+                   on:change={() => changed("advanced", "formatDataTime")} />
         </Item>
-        <Item
-                title="显示修改时间"
-                text="显示笔记的修改时间。格式: 创建时间 / 修改时间(如: 2025-10-08 22:30:41 / 2025-10-08 22:33:44)。"
-                isTip={false}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.checkbox}
-                    settingKey="ShowCreateTimeSwitch"
-                    settingValue={config.advanced.showCreateTime}
-                    on:changed={e => {
-                        config.advanced.showCreateTime = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title={tr("同时显示创建时间", "Also show creation time")}
+              text={tr("时间不同时，在修改时间前显示创建时间。", "Show creation time before modification time when they differ.")}>
+            <input class="b3-switch" type="checkbox" bind:checked={config.advanced.showCreateTime}
+                   on:change={() => changed("advanced", "showCreateTime")} />
         </Item>
-        <Item
-                title="识别超链接"
-                text="识别超链接并转换成可点击打开的样式"
-        >
-            <Input
-                    slot="input"
-                    type={itemType.checkbox}
-                    settingKey="Href"
-                    settingValue={config.advanced.isHandleHref}
-                    on:changed={e => {
-                        config.advanced.isHandleHref = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title={tr("识别超链接", "Link plain URLs")}
+              text={tr("将正文中的网址转换为可点击的链接。", "Make plain URLs in note text clickable.")}>
+            <input class="b3-switch" type="checkbox" bind:checked={config.advanced.isHandleHref}
+                   on:change={() => changed("advanced", "isHandleHref")} />
         </Item>
-        <Item
-                title="识别双向链接"
-                text="识别双向链接符号<code class='fn__code'>((</code> <code class='fn__code'>))</code>并自动关联对应文档"
-                isTip={true}
-                tipTest="只支持文档块的匹配"
-        >
-            <Input
-                    slot="input"
-                    type={itemType.checkbox}
-                    settingKey="Links"
-                    settingValue={config.advanced.isHandleBacklinks}
-                    on:changed={e => {
-                        config.advanced.isHandleBacklinks = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title={tr("识别双向链接", "Link document names")}
+              text={tr("把 ((文档名)) 转换为思源文档引用。", "Convert ((document name)) to a SiYuan document reference.")}>
+            <input class="b3-switch" type="checkbox" bind:checked={config.advanced.isHandleBacklinks}
+                   on:change={() => changed("advanced", "isHandleBacklinks")} />
         </Item>
-<!--        <Item-->
-<!--                title="主题路径"-->
-<!--                text="配置保存识别双向链接时自动创建的文档路径"-->
-<!--                isTip={true}-->
-<!--                tipTest="若本项为空，则自动创建的文档会直接保存在同步笔记本下"-->
-<!--                block={true}-->
-<!--                isShow={subjectPathIsShow}-->
-<!--        >-->
-<!--            <Input-->
-<!--                    slot="input"-->
-<!--                    type={itemType.text}-->
-<!--                    settingKey="SubjectPath"-->
-<!--                    settingValue={config.advanced.subjectPath}-->
-<!--                    placeholder="请以 / 开头进行填写"-->
-<!--                    block={true}-->
-<!--                    on:changed={e => {-->
-<!--                        config.advanced.subjectPath = e.detail.value;-->
-<!--                        updated();-->
-<!--                    }-->
-<!--                }-->
-<!--            />-->
-<!--        </Item>-->
-        <Item
-                title="优化视频样式"
-                text="识别指定格式的视频文件并转换成可点击播放的样式"
-        >
-            <Input
-                    slot="input"
-                    type={itemType.checkbox}
-                    settingKey="ImproveVideoStyle"
-                    settingValue={config.advanced.isHandleVideo}
-                    on:changed={e => {
-                        config.advanced.isHandleVideo = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title={tr("优化视频样式", "Embed videos")}
+              text={tr("将指定格式的视频显示为播放器。", "Show a player for selected video formats.")}>
+            <input class="b3-switch" type="checkbox" bind:checked={config.advanced.isHandleVideo}
+                   on:change={() => changed("advanced", "isHandleVideo")} />
         </Item>
-        <Item
-                title="需要优化的视频格式"
-                text="配置需要转换的视频文件格式，以英文分号 <code class='fn__code'>;</code> 分隔"
-                block={true}
-                isRequired={true}
-                isShow={videoFormatsIsShow}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.textarea}
-                    settingKey="VideoFormats"
-                    settingValue={config.advanced.videoFormats ? config.advanced.videoFormats : ""}
-                    block={true}
-                    height={100}
-                    on:changed={e => {
-                        config.advanced.videoFormats = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        {#if config.advanced.isHandleVideo}
+            <Item title={tr("需要优化的视频格式", "Video extensions")} required block
+                  text={tr("多个扩展名用英文分号分隔。", "Separate extensions with semicolons.")}>
+                <textarea class="b3-text-field" rows="2" placeholder="mp4;webm" required
+                          bind:value={config.advanced.videoFormats} on:change={() => changed("advanced", "videoFormats")} />
+            </Item>
+        {/if}
+        <Item title={tr("优化标签管理", "Group tags")}
+              text={tr("为导入的标签添加统一的上级标签。", "Add a shared parent to imported tags.")}>
+            <input class="b3-switch" type="checkbox" bind:checked={config.advanced.isSuperLabel}
+                   on:change={() => changed("advanced", "isSuperLabel")} />
         </Item>
-        <Item
-                title="优化标签管理"
-                text="为所有的标签增加一个统一的上级标签"
-        >
-            <Input
-                    slot="input"
-                    type={itemType.checkbox}
-                    settingKey="LabelTop"
-                    settingValue={config.advanced.isSuperLabel}
-                    on:changed={e => {
-                        config.advanced.isSuperLabel = e.detail.value;
-                        updated();
-                    }
-                }
-            />
-        </Item>
-        <Item
-                title="标签名称"
-                text="自定义上级标签的名称"
-                isRequired={true}
-                isShow={labelNameIsShow}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.text}
-                    settingKey="LabelName"
-                    settingValue={config.advanced.labelName}
-                    placeholder="请确认开头和结尾没有 '/'"
-                    on:changed={e => {
-                        config.advanced.labelName = e.detail.value;
-                        updated();
-                    }
-                }
-            />
-        </Item>
+        {#if config.advanced.isSuperLabel}
+            <Item title={tr("标签名称", "Parent tag")} required>
+                <input class="b3-text-field" required placeholder="Blinko" bind:value={config.advanced.labelName}
+                       on:change={() => changed("advanced", "labelName")} />
+            </Item>
+        {/if}
     </Panel>
 
-    <Panel display={PANELS[2].key === focusPanel}>
-        <Item
-                title="上次同步时间"
-                text="在同步完成后自动更新"
-
-        >
-            <Input
-                    slot="input"
-                    type={itemType.text}
-                    settingKey="LastSyncTime"
-                    settingValue={config.filter.lastSyncTime}
-                    placeholder="YYYY/MM/DD HH:mm:ss"
-                    on:changed={e => {
-                        config.filter.lastSyncTime = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+    <Panel display={focus === panelKey.special}>
+        <Item title={tr("上次同步时间", "Last sync time")}
+              text={tr("成功同步后自动更新。可填写更早的时间以重新检查历史笔记。", "Updated after a successful sync. Enter an earlier date to check older notes again.")} required>
+            <input class="b3-text-field" required placeholder="YYYY-MM-DD HH:mm:ss" bind:value={config.filter.lastSyncTime}
+                   on:change={() => changed("filter", "lastSyncTime")} />
         </Item>
-
-        <Item
-                title="标签过滤模式"
-                text="对数据进行标签过滤"
-                isShow={tagFilterModeIsShow}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.select}
-                    settingKey="tagFilterMode"
-                    settingValue={config.filter.tagFilterMode}
-                    options={TAG_FILTER_OPTIONS}
-                    on:changed={e => {
-                        config.filter.tagFilterMode = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+        <Item title={tr("标签过滤模式", "Tag filter")}>
+            <select class="b3-select" bind:value={config.filter.tagFilterMode} on:change={() => changed("filter", "tagFilterMode")}>
+                {#each TAG_FILTER_OPTIONS as option}
+                    <option value={option.key}>{option.text}</option>
+                {/each}
+            </select>
         </Item>
-
-        <Item
-                title="配置标签"
-                text="配置允许同步或不允许同步的标签，以英文分号 <code class='fn__code'>;</code> 分隔"
-                block={true}
-                isRequired={true}
-                isShow={tagListIsShow}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.textarea}
-                    settingKey="tagList"
-                    settingValue={config.filter.tagList ? config.filter.tagList : ""}
-                    block={true}
-                    height={100}
-                    on:changed={e => {
-                        config.filter.tagList = e.detail.value;
-                        updated();
-                    }
-                }
-            />
-        </Item>
+        {#if needsTags}
+            <Item title={tr("配置标签", "Tags")} block required
+                  text={tr("填写 Blinko 的标签名，多个标签用英文分号分隔。", "Separate Blinko tag names with semicolons.")}>
+                <textarea class="b3-text-field" rows="3" required placeholder="work;ideas" bind:value={config.filter.tagList}
+                          on:change={() => changed("filter", "tagList")} />
+            </Item>
+        {/if}
     </Panel>
 
-    <Panel display={PANELS[3].key === focusPanel}>
-        <Item
-                title="调试模式"
-                text="开启后将在控制台输出操作日志"
-        >
-            <Input
-                    slot="input"
-                    type={itemType.checkbox}
-                    settingKey="Debug"
-                    settingValue={config.debug.isDebug}
-                    on:changed={e => {
-                        config.debug.isDebug = e.detail.value;
-                        updated();
-                    }
-                }
-            />
+    <Panel display={focus === panelKey.debug}>
+        <Item title={tr("调试模式", "Debug mode")} text={tr("在控制台中显示同步日志。", "Show sync activity in the console.")}>
+            <input class="b3-switch" type="checkbox" bind:checked={config.debug.isDebug} on:change={() => changed("debug", "isDebug")} />
         </Item>
-        <Item
-                text="禁用后，在调试时将不会自动更新上次同步时间"
-                title="允许更新上次同步时间"
-                isShow={config.debug.isDebug}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.checkbox}
-                    settingKey="autoUpdateTime"
-                    settingValue={config.debug.isAutoUpdateTime}
-                    on:changed={e => {
-                        config.debug.isAutoUpdateTime = e.detail.value;
-                        updated();
-                    }
-                }
-            />
-        </Item>
-        <Item
-                title="测试"
-                text="测试功能"
-                isShow={false}
-        >
-            <Input
-                    slot="input"
-                    type={itemType.button}
-                    settingKey="Test"
-                    settingValue="测试"
-                    on:clicked={ test }
-            />
-        </Item>
+        {#if config.debug.isDebug}
+            <Item title={tr("允许更新上次同步时间", "Update last sync time")}
+                  text={tr("关闭后，调试时保留原来的同步进度。", "Turn off to preserve the previous sync position during debugging.")}>
+                <input class="b3-switch" type="checkbox" bind:checked={config.debug.isAutoUpdateTime}
+                       on:change={() => changed("debug", "isAutoUpdateTime")} />
+            </Item>
+        {/if}
     </Panel>
 </Panels>

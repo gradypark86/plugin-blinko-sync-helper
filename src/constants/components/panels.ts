@@ -1,4 +1,5 @@
-import {ITab} from "@/types/components/tab";
+import type {ITab} from "@/types/components/tab";
+import {tr} from "@/i18n";
 
 
 export enum panelKey {
@@ -11,22 +12,22 @@ export enum panelKey {
 export const PANELS: ITab[] = [
     {
         key: panelKey.base,
-        text: "基础配置",
+        text: tr("基础配置", "General"),
         icon: `#iconSettings`
     },
     {
         key: panelKey.advanced,
-        text: "高级配置",
+        text: tr("高级配置", "Formatting"),
         icon: `#iconPlugin`
     },
     {
         key: panelKey.special,
-        text: "过滤配置",
+        text: tr("过滤配置", "Filters"),
         icon: `#iconFilter`
     },
     {
         key: panelKey.debug,
-        text: "调试配置",
+        text: tr("调试配置", "Debug"),
         icon: `#iconBug`
     }
 ]

@@ -1,216 +1,210 @@
-import {Dialog, getFrontend, Plugin} from "siyuan";
+import {Dialog, getFrontend, Plugin, showMessage} from "siyuan";
 import "@/index.scss";
-import SettingExample from "@/components/setting.svelte";
-import {PLUGIN_NAME, STORAGE_NAME} from "@/constants";
+import Settings from "@/components/setting.svelte";
+import {STORAGE_NAME} from "@/constants";
 import {Icons} from "@/constants/assets/icons";
 import {DEFAULT_CONFIG} from "@/constants/config/default";
 import type {IConfig} from "@/types/config/default";
-import type {IOption, IOptions} from "@/types/components/item";
+import {parseTime} from "@/controllers/blinko";
 import {lsNotebooks} from "@/controllers/siyuan/api";
-import {debugMessage} from "@/utils";
-import {Logger} from "@/utils/misc/logger";
 import {mergeIgnoreArray} from "@/utils/misc/merge";
-import {checkNew, main} from "@/main";
-import showMessage from 'siyuan';
+import {checkNew, isSyncing, main, stopSync} from "@/main";
+import {tr} from "@/i18n";
 
-/**
- * 配置数据
- */
 export let pluginConfigData: IConfig;
-
-/**
- * 是否是手机端
- */
 export let isMobile: boolean;
-
-/**
- * 顶栏图标
- */
 export let topBarElement: HTMLElement;
 
+function copyConfig(config: IConfig): IConfig {
+    return mergeIgnoreArray<IConfig>(config);
+}
+
+// Some hosts return a kernel response, others reject on a storage error.
+function checkStorage(result: unknown) {
+    if (result && typeof result === "object" && "code" in result && result.code !== 0) throw result;
+}
 
 export default class PluginBlinkoSyncHelper extends Plugin {
-    /**
-     * 日志
-     */
-    public readonly logger: InstanceType<typeof Logger>;
+    private loading?: Promise<void>;
+    private pending?: Promise<void>;
+    private active = true;
+    private dialog?: Dialog;
+    private panel?: Settings;
 
-
-    // **************************************** 官方 ****************************************
-
-
-    constructor(options: any) {
-        super(options);
-        this.logger = new Logger(this.name);
-    }
-
-    /**
-     * 思源在初始化的时候会调用该方法。
-     */
-    async onload() {
+    onload() {
+        this.active = true;
         const frontEnd = getFrontend();
         isMobile = frontEnd === "mobile" || frontEnd === "browser-mobile";
-
-        // 批量添加图标
         this.addIcons(Icons.getIconsString());
-
-        // 为插件在顶栏添加一个图标
         topBarElement = this.addTopBar({
             icon: Icons.getIcon().default.name,
-            title: PLUGIN_NAME,
+            title: this.i18n?.sync || tr("同步 Blinko 笔记", "Sync Blinko notes"),
             position: "right",
-            callback: () => {
-                main(this);
-            }
+            callback: () => this.startSync()
         });
+    }
+
+    private async loadConfig(): Promise<IConfig> {
+        // A quick disable and re-enable may overlap a write already sent to SiYuan.
+        if (this.pending) await this.pending.catch(() => {});
+        const stored = await this.loadData(STORAGE_NAME);
+        const data = typeof stored === "string" && stored ? JSON.parse(stored) : stored;
+        checkStorage(data);
+        if (data != null && data !== "" && (typeof data !== "object" || Array.isArray(data))) {
+            throw new Error("Invalid Blinko configuration");
+        }
+        const config = mergeIgnoreArray<IConfig>(DEFAULT_CONFIG, data || {});
+        for (const section of Object.keys(DEFAULT_CONFIG)) {
+            if (!config[section] || typeof config[section] !== "object" || Array.isArray(config[section])) {
+                throw new Error("Invalid Blinko configuration");
+            }
+        }
+        return config;
+    }
+
+    // Layout, the top bar and the settings dialog can be opened in any order.
+    private initialize(): Promise<void> {
+        if (!this.active) throw new Error("Plugin unloaded");
+        if (!this.loading) {
+            const loading = this.loadConfig().then(config => {
+                if (this.loading === loading) pluginConfigData = config;
+            }).catch(() => {
+                if (this.loading !== loading) return;
+                this.loading = undefined;
+                const message = this.i18n?.loadError || tr("读取 Blinko 配置失败，请重试。", "Could not load Blinko settings. Please try again.");
+                showMessage(message, 6000, "error");
+                throw new Error(message);
+            });
+            this.loading = loading;
+        }
+        return this.loading;
+    }
+
+    async waitForSettings(): Promise<void> {
+        const loading = this.initialize();
+        await loading;
+        await this.pending;
+        if (this.loading !== loading) throw new Error("Plugin unloaded");
+    }
+
+    private async startSync() {
+        try {
+            await this.waitForSettings();
+        } catch {
+            return;
+        }
+        if (this.active) await main(this);
     }
 
     async onLayoutReady() {
-        // 读取配置数据
-        this.loadData(STORAGE_NAME)
-            .then(config => {
-                pluginConfigData = mergeIgnoreArray(DEFAULT_CONFIG, config || {}) as IConfig;
-            })
-            .catch(error => this.logger.error(error))
-            .finally(async () => {
-                await checkNew();
-            });
-
-        // console.log("onLayoutReady");
+        try {
+            await this.waitForSettings();
+        } catch {
+            return;
+        }
+        if (this.active && !isSyncing()) await checkNew();
     }
 
-    /**
-     * 当插件被禁用的时候，会调用此方法。
-     */
     onunload() {
-        console.log(this.i18n.byePlugin);
+        this.active = false;
+        this.loading = undefined;
+        stopSync();
+        this.dialog?.destroy();
     }
 
-    /**
-     * 当插件被卸载的时候，会调用此方法。
-     */
-    uninstall() {
-        // 卸载插件时删除插件数据
-        // Delete plugin data when uninstalling the plugin
-        this.removeData(STORAGE_NAME).catch(e => {
-            showMessage(`uninstall [${this.name}] remove data [${STORAGE_NAME}] fail: ${e.msg}`);
-        });
-    }
-
-    /**
-     * 打开设置页面
-     */
-    async openSetting() {
-        // 确保配置已加载
-        if (!pluginConfigData) {
-            pluginConfigData = mergeIgnoreArray(DEFAULT_CONFIG, {}) as IConfig;
-        }
-        await this.openDIYSetting()
-    }
-
-
-    // **************************************** api ****************************************
-
-    /**
-     * 更新插件配置
-     * @param config - 配置数据
-     */
-    public async updateConfig(config?: IConfig): Promise<void> {
-        if (config && config !== config) {
-            pluginConfigData = config;
-        }
-        return this.saveData(STORAGE_NAME, pluginConfigData);
-    }
-
-
-    // **************************************** 自定义 ****************************************
-
-    /**
-     * 获取笔记本列表，并转换成下拉选项
-     * @private
-     */
-    private async getNotebookOptions() {
-        debugMessage(pluginConfigData?.debug?.isDebug, "正在获取笔记本列表，并转换成下拉选项...");
-
-        let notebookOptions: IOptions = [];
-        
+    async uninstall() {
+        this.onunload();
+        await this.pending?.catch(() => {});
         try {
-            const responseData = await lsNotebooks();
-            const notebooks = responseData.notebooks;
-
-            for (const notebook of notebooks) {
-                let n: IOption = {
-                    key: notebook.id,
-                    text: notebook.name
-                }
-                notebookOptions.push(n);
-            }
-
-            debugMessage(pluginConfigData?.debug?.isDebug, "转换结果", notebookOptions);
-        } catch (error) {
-            this.logger.error("获取笔记本列表失败:", error);
-            // 返回空数组而不是 undefined
-            notebookOptions = [];
+            checkStorage(await this.removeData(STORAGE_NAME));
+        } catch {
+            showMessage(this.i18n?.removeError || tr("删除 Blinko 同步助手配置失败。", "Could not remove Blinko Sync Assistant settings."), 6000, "error");
         }
-        
-        return notebookOptions;
     }
 
-    /**
-     * 自定义设置
-     */
-    private async openDIYSetting() {
-        console.log("=== 开始打开设置 ===");
-        
-        // 确保配置已加载
-        if (!pluginConfigData) {
-            console.warn("配置尚未加载,使用默认配置");
-            this.logger.warn("配置尚未加载,使用默认配置");
-            pluginConfigData = mergeIgnoreArray(DEFAULT_CONFIG, {}) as IConfig;
+    // A failed write must neither publish an unsaved config nor block the next edit.
+    private commit(snapshot: () => IConfig): Promise<void> {
+        const loading = this.initialize();
+        const previous = this.pending?.catch(() => {});
+        const write = Promise.all([loading, previous]).then(async () => {
+            if (this.loading !== loading) throw new Error("Plugin unloaded");
+            const next = snapshot();
+            checkStorage(await this.saveData(STORAGE_NAME, next));
+            if (this.loading === loading) pluginConfigData = next;
+        }).finally(() => {
+            if (this.pending === write) this.pending = undefined;
+        });
+        this.pending = write;
+        return write;
+    }
+
+    public async updateConfig(config: IConfig): Promise<void> {
+        const snapshot = copyConfig(config);
+        await this.commit(() => snapshot);
+        this.panel?.$set({config: copyConfig(snapshot)});
+    }
+
+    // Merge only the changed field onto the most recently committed sync progress.
+    public async saveSetting<S extends keyof IConfig, K extends keyof IConfig[S]>(
+        section: S, key: K, value: IConfig[S][K]
+    ): Promise<void> {
+        if (isSyncing()) {
+            throw new Error(tr("同步中，请稍后再修改设置。", "Wait for the sync to finish before editing settings."));
         }
-        console.log("配置数据:", pluginConfigData);
-        
-        // 获取笔记本选项
-        console.log("开始获取笔记本选项...");
-        const notebookOptions = await this.getNotebookOptions();
-        console.log("笔记本选项:", notebookOptions);
-        
-        console.log("准备创建 Svelte 组件...");
-        console.log("Props:", {
-            config: pluginConfigData,
-            plugin: this,
-            notebookOptions: notebookOptions
-        });
-        
-        let panel: any;
-        
-        let dialog = new Dialog({
-            title: PLUGIN_NAME,
-            content: `<div id="SettingPanel" style="height: 100%;"></div>`,
-            width: "900px",
-            height: "700px",
-            destroyCallback: (options) => {
-                debugMessage(pluginConfigData?.debug?.isDebug, "destroyCallback", options);
-                //You'd better destroy the component when the dialog is closed
-                if (panel) {
-                    panel.$destroy();
-                }
-            }
-        });
-        
+        const manualTime = section === "filter" && key === "lastSyncTime";
+        if (manualTime && !parseTime(String(value)).isValid()) {
+            throw new Error(tr("上次同步时间无效，请使用 YYYY-MM-DD HH:mm:ss", "Invalid sync time. Use YYYY-MM-DD HH:mm:ss"));
+        }
         try {
-            panel = new SettingExample({
-                target: dialog.element.querySelector("#SettingPanel"),
-                props: {
-                    config: pluginConfigData,
-                    plugin: this,
-                    notebookOptions: notebookOptions
+            await this.commit(() => {
+                const next = copyConfig(pluginConfigData);
+                next[section][key] = value;
+                if (manualTime) {
+                    delete next.filter.syncScope;
+                    delete next.filter.syncProgress;
                 }
+                return next;
             });
-            console.log("Svelte 组件创建成功");
-        } catch (error) {
-            console.error("创建 Svelte 组件失败:", error);
-            throw error;
+        } catch {
+            throw new Error(this.i18n?.saveError || tr("保存 Blinko 配置失败，请重试。", "Could not save Blinko settings. Please try again."));
+        }
+    }
+
+    async openSetting() {
+        try {
+            await this.waitForSettings();
+        } catch {
+            return;
+        }
+        if (!this.active || this.dialog) return;
+        const loading = this.loading;
+        let notebooks: Notebook[] = [];
+        try {
+            const response = await lsNotebooks();
+            notebooks = response.notebooks.filter(notebook => !notebook.closed);
+        } catch {
+            if (this.loading === loading) showMessage(tr("无法读取笔记本列表。", "Could not load notebooks."), 6000, "error");
+        }
+        if (this.loading !== loading || this.dialog) return;
+        this.dialog = new Dialog({
+            title: this.i18n?.settings || tr("Blinko 同步助手设置", "Blinko Sync Assistant settings"),
+            content: '<div class="blinko-sync-settings"></div>',
+            width: isMobile ? "100%" : "min(900px, 94vw)",
+            height: isMobile ? "90vh" : "min(700px, 88vh)",
+            destroyCallback: () => {
+                this.panel?.$destroy();
+                this.panel = undefined;
+                this.dialog = undefined;
+            }
+        });
+        try {
+            this.panel = new Settings({
+                target: this.dialog.element.querySelector(".blinko-sync-settings"),
+                props: {config: copyConfig(pluginConfigData), plugin: this, notebooks}
+            });
+        } catch {
+            this.dialog.destroy();
+            showMessage(tr("无法打开 Blinko 设置。", "Could not open Blinko settings."), 6000, "error");
         }
     }
 }

@@ -93,6 +93,13 @@ export interface IFilter {
      * 标签列表
      */
     tagList: string,
+    syncScope?: string,
+    syncProgress?: {
+        since: string,
+        recordedAt: string,
+        revisions: Record<string, string>,
+        pendingReferences?: Record<string, string[]>
+    }
 }
 
 export interface IDebug {

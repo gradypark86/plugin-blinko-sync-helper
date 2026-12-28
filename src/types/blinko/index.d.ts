@@ -1,11 +1,3 @@
-/*
- * @Author: gradypark86 gradypark@yeah.net
- * @Date: 2025-10-08 14:45
- * @LastEditors: gradypark86 gradypark@yeah.net
- * @LastEditTime: 2025-10-08 14:45
- * @FilePath: \plugin-memos-sync-helper\src\types\blinko\index.d.ts
- * @Description: 
- */
 // Blinko Note 类型定义
 export interface IBlinkoNote {
     id: number;
@@ -24,6 +16,8 @@ export interface IBlinkoNote {
     metadata?: any;
     attachments?: IBlinkoAttachment[];
     tags?: IBlinkoTagToNote[];
+    references?: { toNoteId: number }[];
+    referencedBy?: { fromNoteId: number }[];
 }
 
 // Blinko 附件类型
@@ -51,23 +45,9 @@ export interface IBlinkoTagToNote {
 export interface IBlinkoTag {
     id: number;
     name: string;
+    parent?: number;
+    metadata?: { path?: string };
     accountId: number;
     createdAt?: Date | string;
     updatedAt?: Date | string;
-}
-
-// Blinko 用户信息类型
-export interface IBlinkoUser {
-    id: number;
-    name: string;
-    nickname: string;
-    email?: string;
-    image?: string;
-    role?: string;
-}
-
-// Blinko 获取笔记响应类型
-export interface IResGetBlinko {
-    new: IBlinkoNote[];
-    old: IBlinkoNote[];
 }

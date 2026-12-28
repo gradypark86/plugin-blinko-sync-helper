@@ -1,119 +1,125 @@
-/*
- * @Author: gradypark86 gradypark@yeah.net
- * @Date: 2025-10-08 14:45
- * @LastEditors: gradypark86 gradypark@yeah.net
- * @LastEditTime: 2025-10-08 14:45
- * @FilePath: \plugin-memos-sync-helper\src\controllers\blinko\index.ts
- * @Description: Blinko 服务器控制器
- */
-import { GetUserDetail, ListNotes } from "./api";
-import { pluginConfigData } from "@/index";
-import { debugMessage } from "@/utils";
 import moment from "moment";
+import {getAccountId, listNotes} from "./api";
+import {getInlineTags} from "@/controllers/plugin/blinko/markdown";
+import {tagFilterKey} from "@/constants/components/select";
+import {tr} from "@/i18n";
+import type {IBlinkoNote} from "@/types/blinko";
+import type {IConfig, IFilter} from "@/types/config/default";
+import {digest} from "@/utils/digest";
+import {serverUrl} from "@/utils/requests";
 
-export class BlinkoServer {
-    /**
-     * 校验 Token 是否有效
-     * 通过调用用户详情接口来验证 token
-     */
-    static async checkAccessToken(): Promise<boolean> {
-        try {
-            // 调用获取用户详情 API,如果 token 有效会返回用户信息
-            const result = await GetUserDetail();
-            
-            // 如果返回了用户 ID,说明 token 有效
-            return !!(result && result.id);
-        } catch (error) {
-            console.error("Blinko token 校验失败:", error);
-            return false;
-        }
+export const timeFormat = "YYYY-MM-DD HH:mm:ss";
+
+export function parseTime(value: string) {
+    return moment(value, [timeFormat, "YYYY/MM/DD HH:mm:ss"], true);
+}
+
+function normalizeTag(value: string) {
+    return value.trim().replace(/^#|#$/g, "");
+}
+
+function tagOptions(filter: IFilter) {
+    return new Set(filter.tagList.split(/[;；]/).map(normalizeTag).filter(Boolean));
+}
+
+function accepts(note: IBlinkoNote, mode: tagFilterKey, selected: Set<string>) {
+    if (mode === tagFilterKey.all) return true;
+    const tags = new Set<string>();
+    for (const {tag} of note.tags || []) {
+        if (tag?.name) tags.add(normalizeTag(tag.name));
+        if (tag?.metadata?.path) tags.add(normalizeTag(tag.metadata.path));
     }
-
-    /**
-     * 检查是否存在可同步的数据
-     * 检查是否有更新时间晚于上次同步时间的笔记
-     */
-    static async checkNew(): Promise<boolean> {
-        try {
-            debugMessage(pluginConfigData.debug.isDebug, "正在检查 Blinko 新数据...");
-            
-            const notes = await this.getAllNotes();
-            
-            debugMessage(pluginConfigData.debug.isDebug, `找到 ${notes.length} 条笔记`);
-            
-            return notes.length > 0;
-        } catch (error) {
-            console.error("检查 Blinko 新数据失败:", error);
-            return false;
-        }
+    if (!tags.size || Array.from(selected).some(name => name.includes("/"))) {
+        for (const name of getInlineTags(note.content)) tags.add(name);
     }
+    const noTags = tags.size === 0;
+    const match = Array.from(tags).some(name => selected.has(name));
+    switch (mode) {
+        case tagFilterKey.syncNoTag: return noTags;
+        case tagFilterKey.notSyncNoTag: return !noTags;
+        case tagFilterKey.syncSpecTag: return match;
+        case tagFilterKey.notSyncSpecTag: return !match;
+        case tagFilterKey.syncSpecTagAndNoTag: return match || noTags;
+        case tagFilterKey.notSyncSpecTagAndNoTag: return !match && !noTags;
+        default: throw new Error(tr("标签过滤模式无效", "Invalid tag filter mode"));
+    }
+}
 
-    /**
-     * 获取所有符合条件的笔记
-     * 只获取更新时间晚于上次同步时间的笔记
-     */
-    private static async getAllNotes() {
-        debugMessage(pluginConfigData.debug.isDebug, "正在获取 Blinko 数据...");
+function noteRevision(note: IBlinkoNote) {
+    // A second edit can have the same timestamp. Exclude volatile fields such as view counts.
+    return digest(JSON.stringify([
+        note.updatedAt, note.createdAt, note.content, note.tags?.map(t => [t.tag?.name, t.tag?.metadata?.path]),
+        note.attachments?.map(a => [a.id, a.name, a.path, a.size, a.type, a.updatedAt]),
+        note.references?.map(r => r.toNoteId)
+    ])).slice(0, 32);
+}
 
-        const lastSyncTime = pluginConfigData.filter.lastSyncTime; // 上次同步时间
-        const pageSize: number = 100; // 每页大小
-        let currentPage = 1;
-        let allNotes = [];
+function validateNote(note: IBlinkoNote) {
+    if (!Number.isSafeInteger(note?.id) || note.id < 1 || typeof note.content !== "string" ||
+        !note.updatedAt || !note.createdAt || !Number.isFinite(Date.parse(String(note.updatedAt))) ||
+        !Number.isFinite(Date.parse(String(note.createdAt)))) {
+        throw new Error(tr("Blinko 笔记或时间格式错误", "Invalid Blinko note or timestamp"));
+    }
+}
 
-        while (true) {
-            // 调用 ListNotes API 获取一页数据
-            const notes = await ListNotes(currentPage, pageSize);
-            
-            if (!notes || notes.length === 0) {
-                break;
+// The API orders pinned notes and manual sort keys before timestamps. A mixed page
+// is not an end marker, and an edit during pagination may shift a note to an earlier page.
+export async function collectNotes(config: IConfig, signal: AbortSignal, checkOnly = false) {
+    const {base, filter} = config;
+    const accountId = await getAccountId(config, signal);
+    const source = digest(JSON.stringify([serverUrl(base.host), accountId])).slice(0, 32);
+    const selected = tagOptions(filter);
+    const scope = digest(JSON.stringify([
+        source, base.notebook, base.syncPlan, base.docPath, base.dailyNoteHeading,
+        filter.tagFilterMode, [...selected].sort(), base.resourceSavePath, config.advanced
+    ]));
+    const progress = filter.syncProgress?.recordedAt === filter.lastSyncTime
+        ? filter.syncProgress : undefined;
+    const saved = filter.syncScope === scope ? progress : undefined;
+    const since = progress?.since || filter.lastSyncTime;
+    const start = parseTime(since);
+    if (!start.isValid()) throw new Error(tr("同步时间无效", "Invalid sync time"));
+
+    // Keep the user's original lower bound. Per-ID revisions also catch records that
+    // arrive late, are skipped by a shifting offset, or have an inaccurate server clock.
+    const revisions = {...saved?.revisions};
+    const pendingReferences = {...saved?.pendingReferences};
+    const waiting = new Map<number, IBlinkoNote>();
+    const pending = new Map<number, IBlinkoNote>();
+    const seen = new Map<number, number>();
+    const size = 100;
+    for (let page = 1; ; page++) {
+        if (signal.aborted) throw new Error("Cancelled");
+        const rows = await listNotes(config, page, size, signal);
+        const previousSize = seen.size;
+        for (const note of rows) {
+            validateNote(note);
+            const time = Date.parse(String(note.updatedAt));
+            if (seen.get(note.id) > time) continue;
+            seen.set(note.id, time);
+            pending.delete(note.id);
+            waiting.delete(note.id);
+            if (time < start.valueOf() || note.isArchived || note.isRecycle ||
+                !accepts(note, filter.tagFilterMode, selected)) continue;
+            if (saved?.revisions?.[note.id] === noteRevision(note)) {
+                if (pendingReferences[note.id]?.length) waiting.set(note.id, note);
+                continue;
             }
-
-            // 过滤出更新时间晚于等于 lastSyncTime 的笔记
-            const filteredNotes = notes.filter(note => {
-                if (!note.updatedAt) return false;
-                const noteUpdateTime = moment(note.updatedAt);
-                const lastSync = moment(lastSyncTime, "YYYY-MM-DD HH:mm:ss");
-                return noteUpdateTime.isSameOrAfter(lastSync);
-            });
-
-            allNotes.push(...filteredNotes);
-
-            // 如果这一页没有符合条件的笔记，或者笔记数量少于 pageSize，说明没有更多数据了
-            if (filteredNotes.length < notes.length || notes.length < pageSize) {
-                break;
-            }
-
-            currentPage++;
+            pending.set(note.id, note);
         }
-
-        debugMessage(pluginConfigData.debug.isDebug, "Blinko 数据拉取结果", allNotes);
-
-        return allNotes;
-    }
-
-    /**
-     * 拉取 Blinko 数据
-     * 返回新笔记和旧笔记
-     */
-    static async getBlinko() {
-        try {
-            const allNotes = await this.getAllNotes();
-
-            debugMessage(pluginConfigData.debug.isDebug, "正在整理 Blinko 数据...");
-
-            // 不再使用 old 数组来删除笔记
-            // 更新的笔记会通过 CUSTOM_MEMO_ID 被识别并更新，不会被删除
-            const result = {
-                new: allNotes,
-                old: []  // 空数组，不删除任何笔记
-            };
-
-            debugMessage(pluginConfigData.debug.isDebug, "整理结果", result);
-
-            return result;
-        } catch (error) {
-            console.error("获取 Blinko 数据失败:", error);
-            throw error;
+        if (checkOnly && pending.size) break;
+        if (rows.length < size) break;
+        if (seen.size === previousSize) {
+            throw new Error(tr("Blinko 重复返回同一页，请重试", "Blinko repeated a full page. Retry the sync."));
         }
     }
+    // An unchanged source needs a second pass when a formerly missing target arrives.
+    for (const note of waiting.values()) {
+        if (pendingReferences[note.id].some(id => pending.has(Number(id)))) pending.set(note.id, note);
+    }
+    for (const note of pending.values()) {
+        revisions[note.id] = noteRevision(note);
+        delete pendingReferences[note.id];
+    }
+    return {notes: [...pending.values()], source, scope, since, revisions, pendingReferences};
 }

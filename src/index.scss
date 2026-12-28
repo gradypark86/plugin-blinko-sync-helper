@@ -1,42 +1,134 @@
-#helloPanel {
-  border: 1px rgb(189, 119, 119) dashed;
-}
+.blinko-sync-settings {
+  height: 100%;
+  min-height: 0;
+  color: var(--b3-theme-on-background);
 
-.plugin-sample {
-  &__custom-tab {
-    background-color: var(--b3-theme-background);
+  .config__panel {
+    display: flex;
     height: 100%;
+    min-width: 0;
+  }
+
+  .b3-tab-bar {
+    flex: 0 0 170px;
+    margin: 0;
+    padding: 12px 8px;
+    list-style: none;
+  }
+
+  .b3-tab-bar button {
+    display: flex;
+    align-items: center;
     width: 100%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
+    background-color: transparent;
+    color: inherit;
+    border: 0;
+    border-radius: var(--b3-border-radius);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    padding: 8px 12px;
   }
 
-  &__custom-dock {
-    display: flex;
-    justify-content: center;
-    align-items: center;
+  .b3-tab-bar button[aria-pressed="true"] {
+    background-color: var(--b3-list-hover);
+    color: var(--b3-theme-primary);
   }
 
-  &__time {
-    background: var(--b3-card-info-background);
-    border-radius: 4px;
-    padding: 2px 8px;
+  .b3-tab-bar button:focus-visible {
+    outline: 2px solid var(--b3-theme-primary);
+  }
+
+  .b3-list-item__graphic {
+    width: 16px;
+    height: 16px;
+    margin-right: 8px;
+  }
+
+  .config__tab-wrap {
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .blinko-tab {
+    height: 100%;
+    overflow: auto;
+    padding: 0 24px;
+    box-sizing: border-box;
+  }
+
+  .blinko-field {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 0;
+    margin: 0;
+  }
+
+  .blinko-field__caption {
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+
+  .b3-label__text {
+    display: block;
+  }
+
+  .blinko-required {
+    color: var(--b3-theme-error);
+  }
+
+  .b3-select,
+  .b3-text-field {
+    min-width: 0;
+    width: min(48%, 260px);
+  }
+
+  .blinko-field--block {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+
+    .b3-text-field {
+      width: 100%;
+    }
+  }
+
+  @media (max-width: 680px) {
+    .config__panel {
+      flex-direction: column;
+    }
+
+    .b3-tab-bar {
+      flex: 0 0 auto;
+      display: flex;
+      width: auto;
+      overflow-x: auto;
+      padding: 6px;
+    }
+
+    .b3-tab-bar button {
+      padding: 8px;
+      white-space: nowrap;
+    }
+
+    .b3-list-item__graphic {
+      display: none;
+    }
+
+    .blinko-tab {
+      padding: 0 14px;
+    }
+
+    .blinko-field {
+      flex-wrap: wrap;
+    }
+
+    .b3-select,
+    .b3-text-field {
+      width: 100%;
+    }
   }
 }
-
-.fn__size300 {
-  width: 300px;
-}
-
-//:root {
-//  --color1: #e3dcd6;
-//  --color2: #261b22;
-//  --color3: #96382b;
-//  --color4: #b78450;
-//  --color5: #23aca0;
-//  --color6: #9d8c89;
-//  --color7: #dab882;
-//  --color8: #c0b2a6;
-//  --color9: #95c3c3;
-//}
