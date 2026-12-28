@@ -1,34 +1,58 @@
 name: Create Release on Tag Push
+run-name: Release ${{ inputs.tag || github.ref_name }}
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag to publish, e.g. v0.2.0'
+        required: true
+        type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
 jobs:
   build:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      # Checkout
-      - name: Checkout
+      - name: Checkout release tag
         uses: actions/checkout@v5
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
+          persist-credentials: false
 
-      # Install Node.js and pnpm explicitly so the binary is always available on PATH
       - name: Install Node.js
         uses: actions/setup-node@v5
         with:
           node-version: 24
-          registry-url: 'https://registry.npmjs.org'
+          # pnpm is installed in the next step, after setup-node would look for it.
+          package-manager-cache: false
+
+      - name: Verify release tag
+        shell: bash
+        run: |
+          git check-ref-format "refs/tags/$RELEASE_TAG"
+          tag_commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          test "$(git rev-parse HEAD)" = "$tag_commit"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$tag_commit" = "$GITHUB_SHA"
+          fi
+          node -e 'require("node:assert/strict").equal(process.env.RELEASE_TAG, "v" + require("./plugin.json").version)'
 
       - name: Install pnpm
-        run: npm install -g pnpm@12.4.2
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
 
-      # Install dependencies
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -38,56 +62,26 @@ jobs:
       - name: Run sync regressions
         run: pnpm test
 
-      # Build for production, 这一步会生成一个 package.zip
       - name: Build for production
         run: pnpm build
 
-      - name: Get tags and previous tag
-        id: get_tags
-        shell: bash
-        run: |
-          # best-effort fetch tags; do not fail workflow on transient fetch issues
-          git fetch --force --tags origin >/dev/null 2>&1 || true
-
-          CURRENT_TAG="${GITHUB_REF_NAME:-${GITHUB_REF#refs/tags/}}"
-
-          # get previous tag by creation date, explicitly excluding current tag
-          PREV_TAG="$(git for-each-ref --sort=-creatordate --format='%(refname:short)' refs/tags | grep -Fxv "$CURRENT_TAG" | head -n 1 || true)"
-
-          echo "CURRENT_TAG=$CURRENT_TAG" >> "$GITHUB_ENV"
-          echo "PREV_TAG=$PREV_TAG" >> "$GITHUB_ENV"
-          echo "current_tag=$CURRENT_TAG"
-          echo "prev_tag=${PREV_TAG:-<none>}"
-
       - name: Generate changelog
-        id: changelog
         shell: bash
         run: |
-          CURRENT_TAG=${CURRENT_TAG}
-          PREV_TAG=${PREV_TAG}
-          if [ -z "$PREV_TAG" ]; then
-            # no previous tag found — include recent commits (limit 100)
-            git log --pretty=format:'- %s (%an)' -n 100 > changelog.txt || true
+          previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
+          if [[ -n "$previous" ]]; then
+            git log --pretty=format:'- %s (%an)' "refs/tags/$previous..HEAD" > changelog.txt
           else
-            git log "$PREV_TAG..$CURRENT_TAG" --pretty=format:'- %s (%an)' > changelog.txt || true
+            git log --pretty=format:'- %s (%an)' -n 100 HEAD > changelog.txt
           fi
-          if [ ! -s changelog.txt ]; then
-            echo "- (no commits found)" > changelog.txt
-          fi
-          DELIM="CHANGELOG_$(date +%s%N)"
-          {
-            echo "body<<$DELIM"
-            cat changelog.txt
-            echo
-            echo "$DELIM"
-          } >> "$GITHUB_OUTPUT"
 
       - name: Release
         uses: ncipollo/release-action@v1
         with:
+          tag: ${{ env.RELEASE_TAG }}
           allowUpdates: true
           artifactErrorsFailBuild: true
-          artifacts: 'package.zip'
+          artifacts: package.zip
           token: ${{ secrets.GITHUB_TOKEN }}
           prerelease: false
-          body: ${{ steps.changelog.outputs.body }}
+          bodyFile: changelog.txt
